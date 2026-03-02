@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>UWorld Organizer</title>
+    
+    <link rel="manifest" href="./manifest.json">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="UW Organizer">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/5678/5678054.png">
+    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/5678/5678054.png">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Noto+Sans+Arabic:wght@400;700;900&display=swap');
+        body {
+            font-family: 'Noto Sans Arabic', 'Plus Jakarta Sans', sans-serif;
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            overflow-x: hidden;
+        }
+        .animate-in { animation: fadeIn 0.2s ease-out forwards; }
+        .zoom-in { animation: zoomIn 0.2s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes zoomIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        ::-webkit-scrollbar { display: none; }
+        * { scrollbar-width: none; }
+        .custom-scrollbar::-webkit-scrollbar { display: block; width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // -------------------------------------------------------------------
+        // 🚀 SMART ICON COMPONENT
+        // -------------------------------------------------------------------
+        const Icon = ({ name, className, size = 24, onClick }) => {
+            const spanRef = useRef(null);
+            useEffect(() => {
+                if (spanRef.current && window.lucide) {
+                    spanRef.current.innerHTML = `<i data-lucide="${name}" class="${className || ''}" style="width: ${size}px; height: ${size}px;"></i>`;
+                    window.lucide.createIcons({ root: spanRef.current });
+                }
+            }, [name, className, size]);
+            return <span ref={spanRef} onClick={onClick} style={{ display: 'inline-flex', cursor: onClick ? 'pointer' : 'default', alignItems: 'center', justifyContent: 'center' }}></span>;
+        };
+
+        const App = () => {
+            const [blocks, setBlocks] = useState([]);
+            const [isAdding, setIsAdding] = useState(false);
+            const [activeDetail, setActiveDetail] = useState(null);
+            
+            const [formData, setFormData] = useState({
+                title: '',
+                system: 'General',
+                date: new Date().toISOString().split('T')[0],
+                efficiency: 3,
+                isSolid: false,
+                source: 'UWorld',
+                notes: '',
+                attachment: null 
+            });
+
+            // Load data
+            useEffect(() => {
+                const saved = localStorage.getItem('usmle_blocks_v3');
+                if (saved) {
+                    setBlocks(JSON.parse(saved));
+                }
+            }, []);
+
+            // Save data
+            useEffect(() => {
+                try {
+                    localStorage.setItem('usmle_blocks_v3', JSON.stringify(blocks));
+                } catch (e) {
+                    console.error("Storage limit reached", e);
+                    alert("مساحة التخزين ممتلئة! حاول حذف بعض البلوكات القديمة أو المرفقات الكبيرة.");
+                }
+            }, [blocks]);
+
+            const handleFileChange = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    setFormData({
+                        ...formData,
+                        attachment: {
+                            name: file.name,
+                            type: file.type,
+                            content: event.target.result,
+                            lastModified: file.lastModified
+                        }
+                    });
+                };
+
+                if (file.type.includes('text') || file.type.includes('html') || file.name.endsWith('.txt') || file.name.endsWith('.html')) {
+                    reader.readAsText(file);
+                } else {
+                    reader.readAsDataURL(file);
+                }
+            };
+
+            const addBlock = (e) => {
+                e.preventDefault();
+                if (!formData.title) return;
+                const newBlock = { ...formData, id: Date.now() };
+                setBlocks([newBlock, ...blocks]);
+                setFormData({
+                    title: '',
+                    system: 'General',
+                    date: new Date().toISOString().split('T')[0],
+                    efficiency: 3,
+                    isSolid: false,
+                    source: 'UWorld',
+                    notes: '',
+                    attachment: null
+                });
+                setIsAdding(false);
+            };
+
+            const deleteBlock = (id) => {
+                if (confirm('هل أنت متأكد من حذف هذا البلوك؟')) {
+                    setBlocks(blocks.filter(b => b.id !== id));
+                    if (activeDetail && activeDetail.id === id) setActiveDetail(null);
+                }
+            };
+
+            const toggleSolid = (id) => {
+                setBlocks(blocks.map(b => b.id === id ? { ...b, isSolid: !b.isSolid } : b));
+            };
+
+            const getDaysDiff = (dateStr) => {
+                const blockDate = new Date(dateStr);
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                blockDate.setHours(0, 0, 0, 0);
+                const diffTime = today - blockDate;
+                return Math.floor(diffTime / (1000 * 60 * 60 * 24));
+            };
+
+            const dashboardStats = useMemo(() => {
+                const todayReview = blocks.filter(b => !b.isSolid && getDaysDiff(b.date) <= 1);
+                const weekReview = blocks.filter(b => !b.isSolid && getDaysDiff(b.date) > 1 && getDaysDiff(b.date) <= 7);
+                const ankiPhase = blocks.filter(b => !b.isSolid && getDaysDiff(b.date) > 7);
+                const solidBlocks = blocks.filter(b => b.isSolid);
+                
+                return { todayReview, weekReview, ankiPhase, solidBlocks };
+            }, [blocks]);
+
+            return (
+                <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-20" dir="rtl">
+                    {/* Header */}
+                    <header className="bg-indigo-700 text-white p-6 shadow-lg sticky top-0 z-30">
+                        <div className="max-w-6xl mx-auto flex justify-between items-center">
+                            <div>
+                                <h1 className="text-xl md:text-2xl font-bold flex items-center gap-2">
+                                    <Icon name="zap" className="text-yellow-400 fill-yellow-400" />
+                                    منظم اليوورلد والملاحظات
+                                </h1>
+                            </div>
+                            <button 
+                                onClick={() => setIsAdding(!isAdding)}
+                                className="bg-white text-indigo-700 px-4 py-2 rounded-full font-bold flex items-center gap-2 hover:bg-indigo-50 transition shadow-md active:scale-95"
+                            >
+                                <Icon name={isAdding ? "x" : "plus"} size={20} />
+                                {isAdding ? 'إغلاق' : 'إضافة بلوك'}
+                            </button>
+                        </div>
+                    </header>
+
+                    <main className="max-w-6xl mx-auto p-4 md:p-6">
+                        
+                        {/* Add Form */}
+                        {isAdding && (
+                            <div className="bg-white border-2 border-indigo-100 rounded-2xl p-6 mb-8 shadow-xl animate-in zoom-in">
+                                <h2 className="text-lg font-bold mb-6 flex items-center gap-2 text-indigo-700 border-b pb-2">
+                                    <Icon name="plus" size={20} /> تسجيل بيانات بلوك جديد
+                                </h2>
+                                <form onSubmit={addBlock} className="space-y-6">
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-xs font-bold text-slate-500 mr-1">اسم البلوك / الموضوع</label>
+                                            <input 
+                                                type="text" 
+                                                placeholder="مثال: CVS Patho Block 1"
+                                                className="p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold"
+                                                value={formData.title}
+                                                onChange={(e) => setFormData({...formData, title: e.target.value})}
+                                                required
+                                            />
+                                        </div>
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-xs font-bold text-slate-500 mr-1">السيستم (System)</label>
+                                            <select 
+                                                className="p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                value={formData.system}
+                                                onChange={(e) => setFormData({...formData, system: e.target.value})}
+                                            >
+                                                <option>General</option>
+                                                <option>Cardiovascular</option>
+                                                <option>Renal</option>
+                                                <option>Respiratory</option>
+                                                <option>GI</option>
+                                                <option>Endocrine</option>
+                                                <option>Neuro</option>
+                                                <option>Heme/Onco</option>
+                                                <option>MSK</option>
+                                            </select>
+                                        </div>
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-xs font-bold text-slate-500 mr-1">تاريخ الحل الأصلي</label>
+                                            <input 
+                                                type="date" 
+                                                className="p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-mono"
+                                                value={formData.date}
+                                                onChange={(e) => setFormData({...formData, date: e.target.value})}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-xs font-bold text-slate-500 mr-1">المصدر</label>
+                                            <select 
+                                                className="p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                value={formData.source}
+                                                onChange={(e) => setFormData({...formData, source: e.target.value})}
+                                            >
+                                                <option>UWorld Block</option>
+                                                <option>Notebook Quiz</option>
+                                                <option>AMBOSS</option>
+                                                <option>Other</option>
+                                            </select>
+                                        </div>
+                                        
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-xs font-bold text-slate-500 mr-1">إرفاق ملف (txt, html, image)</label>
+                                            <div className="relative">
+                                                <input 
+                                                    type="file" 
+                                                    id="file-upload"
+                                                    className="hidden"
+                                                    accept=".txt,.html,.htm,.js,.css,.json,image/*"
+                                                    onChange={handleFileChange}
+                                                />
+                                                <label 
+                                                    htmlFor="file-upload"
+                                                    className={`flex items-center gap-2 p-3 bg-slate-50 border border-dashed rounded-xl cursor-pointer hover:bg-indigo-50 transition border-slate-300 ${formData.attachment ? 'border-indigo-400 bg-indigo-50' : ''}`}
+                                                >
+                                                    <Icon name="paperclip" size={18} className={formData.attachment ? 'text-indigo-600' : 'text-slate-400'} />
+                                                    <span className="text-sm truncate max-w-[200px]">
+                                                        {formData.attachment ? formData.attachment.name : 'اختر ملفاً...'}
+                                                    </span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-col gap-1">
+                                            <label className="text-xs font-bold text-slate-500 mr-1">الكفاءة</label>
+                                            <div className="h-[50px] flex items-center justify-center bg-slate-50 border border-slate-200 rounded-xl">
+                                                <div className="flex gap-2">
+                                                    {[1, 2, 3, 4, 5].map((s) => (
+                                                        <Icon
+                                                            key={s}
+                                                            name="star"
+                                                            size={24}
+                                                            className={`${s <= formData.efficiency ? 'fill-yellow-400 text-yellow-400' : 'text-slate-300'} transition hover:scale-110`}
+                                                            onClick={() => setFormData({...formData, efficiency: s})}
+                                                        />
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Notes Area */}
+                                    <div className="flex flex-col gap-1">
+                                        <label className="text-xs font-bold text-slate-500 mr-1 flex items-center gap-1">
+                                            <Icon name="sticky-note" size={12} /> ملاحظات إضافية
+                                        </label>
+                                        <textarea 
+                                            placeholder="اكتب أي ملاحظات أو نقاط ضعف في هذا البلوك هنا..."
+                                            className="p-4 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none h-28 resize-none custom-scrollbar"
+                                            value={formData.notes}
+                                            onChange={(e) => setFormData({...formData, notes: e.target.value})}
+                                        ></textarea>
+                                    </div>
+
+                                    <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                                        <button 
+                                            type="button" 
+                                            onClick={() => setIsAdding(false)}
+                                            className="px-6 py-3 rounded-xl font-bold text-slate-500 hover:bg-slate-100 transition"
+                                        >
+                                            إلغاء
+                                        </button>
+                                        <button 
+                                            type="submit" 
+                                            className="px-10 py-3 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 transition shadow-lg shadow-indigo-200 active:scale-95"
+                                        >
+                                            تأكيد الحفظ
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        )}
+
+                        {/* Dashboard Blocks */}
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
+                            <Section 
+                                title="مراجعة الغد/اليوم (Web)" 
+                                color="orange" 
+                                icon="clock"
+                                blocks={dashboardStats.todayReview} 
+                                onOpenDetails={setActiveDetail}
+                                onSolid={toggleSolid}
+                                onDelete={deleteBlock}
+                            />
+                            <Section 
+                                title="كويزات الأسبوع (Notebook)" 
+                                color="emerald" 
+                                icon="check-square"
+                                blocks={dashboardStats.weekReview} 
+                                onOpenDetails={setActiveDetail}
+                                onSolid={toggleSolid}
+                                onDelete={deleteBlock}
+                            />
+                            <Section 
+                                title="مرحلة Anki المستمرة" 
+                                color="indigo" 
+                                icon="zap"
+                                blocks={dashboardStats.ankiPhase} 
+                                onOpenDetails={setActiveDetail}
+                                onSolid={toggleSolid}
+                                onDelete={deleteBlock}
+                            />
+                        </div>
+
+                        {/* Full Table */}
+                        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                            <div className="p-5 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                                <h3 className="font-bold flex items-center gap-2 text-slate-700">
+                                    <Icon name="filter" size={18} className="text-indigo-600" /> السجل الشامل
+                                </h3>
+                            </div>
+                            <div className="overflow-x-auto custom-scrollbar">
+                                <table className="w-full text-right text-sm whitespace-nowrap">
+                                    <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-100">
+                                        <tr>
+                                            <th className="p-4">الموضوع</th>
+                                            <th className="p-4">السيستم</th>
+                                            <th className="p-4 text-center">المحتوى</th>
+                                            <th className="p-4 text-center">الكفاءة</th>
+                                            <th className="p-4 text-center">الحالة</th>
+                                            <th className="p-4 text-left">إجراءات</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {blocks.length === 0 ? (
+                                            <tr><td colSpan="6" className="p-10 text-center text-slate-400">لا توجد بيانات مسجلة</td></tr>
+                                        ) : (
+                                            blocks.map(block => (
+                                                <tr key={block.id} className={block.isSolid ? 'bg-slate-50 opacity-60' : 'hover:bg-slate-50 transition'}>
+                                                    <td className="p-4 font-bold">{block.title}</td>
+                                                    <td className="p-4"><span className="px-2 py-1 bg-indigo-50 text-indigo-700 rounded text-xs font-bold">{block.system}</span></td>
+                                                    <td className="p-4 text-center">
+                                                        <div className="flex justify-center gap-2">
+                                                            {block.attachment && (
+                                                                <button onClick={() => setActiveDetail(block)} className="text-slate-400 hover:text-indigo-600 p-1"><Icon name="paperclip" size={16} /></button>
+                                                            )}
+                                                            {block.notes && (
+                                                                <button onClick={() => setActiveDetail(block)} className="text-slate-400 hover:text-orange-500 p-1"><Icon name="sticky-note" size={16} /></button>
+                                                            )}
+                                                            {!block.attachment && !block.notes && <span className="text-slate-300">-</span>}
+                                                        </div>
+                                                    </td>
+                                                    <td className="p-4">
+                                                        <div className="flex justify-center gap-0.5">
+                                                            {[1,2,3,4,5].map(s => (
+                                                                <Icon key={s} name="star" size={14} className={`${s <= block.efficiency ? 'fill-yellow-400 text-yellow-400' : 'text-slate-200'}`} />
+                                                            ))}
+                                                        </div>
+                                                    </td>
+                                                    <td className="p-4 text-center">
+                                                        {block.isSolid ? (
+                                                            <span className="text-emerald-600 text-[10px] font-bold bg-emerald-50 px-2 py-1 rounded">SOLID</span>
+                                                        ) : (
+                                                            <span className="text-indigo-600 text-[10px] font-bold bg-indigo-50 px-2 py-1 rounded">ACTIVE</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="p-4">
+                                                        <div className="flex justify-end gap-2">
+                                                            <button onClick={() => toggleSolid(block.id)} className="p-1.5 text-slate-400 hover:text-emerald-600 transition bg-white rounded shadow-sm border"><Icon name="check-square" size={16} /></button>
+                                                            <button onClick={() => deleteBlock(block.id)} className="p-1.5 text-slate-400 hover:text-red-600 transition bg-white rounded shadow-sm border"><Icon name="trash-2" size={16} /></button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </main>
+
+                    {/* Detail Viewer Modal (Notes + Files) */}
+                    {activeDetail && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
+                            <div className="bg-white w-full max-w-4xl h-[85vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+                                <div className="p-5 border-b flex justify-between items-center bg-indigo-50">
+                                    <div className="flex items-center gap-3">
+                                        <div className="bg-indigo-600 text-white p-2 rounded-xl">
+                                            <Icon name="eye" size={20} />
+                                        </div>
+                                        <div>
+                                            <h3 className="font-bold text-indigo-900">{activeDetail.title}</h3>
+                                            <p className="text-[10px] text-indigo-500 font-bold uppercase">{activeDetail.system} • {activeDetail.source}</p>
+                                        </div>
+                                    </div>
+                                    <button 
+                                        onClick={() => setActiveDetail(null)}
+                                        className="p-2 hover:bg-white rounded-full transition text-indigo-900"
+                                    >
+                                        <Icon name="x" size={24} />
+                                    </button>
+                                </div>
+                                
+                                <div className="flex-1 overflow-auto bg-slate-50 custom-scrollbar">
+                                    <div className="max-w-3xl mx-auto p-6 space-y-8">
+                                        
+                                        {/* Notes Section */}
+                                        {activeDetail.notes && (
+                                            <div className="space-y-2">
+                                                <h4 className="flex items-center gap-2 font-bold text-slate-700 text-sm">
+                                                    <Icon name="sticky-note" size={18} className="text-orange-500" /> الملاحظات المكتوبة:
+                                                </h4>
+                                                <div className="bg-white p-6 rounded-2xl border border-orange-100 shadow-sm text-slate-700 leading-relaxed whitespace-pre-wrap text-base">
+                                                    {activeDetail.notes}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Attachment Section */}
+                                        {activeDetail.attachment && (
+                                            <div className="space-y-2">
+                                                <h4 className="flex items-center gap-2 font-bold text-slate-700 text-sm">
+                                                    <Icon name="paperclip" size={18} className="text-indigo-500" /> الملف المرفق: <span className="text-[10px] text-slate-400 font-normal">{activeDetail.attachment.name}</span>
+                                                </h4>
+                                                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden h-[450px]">
+                                                    {activeDetail.attachment.name.endsWith('.html') || activeDetail.attachment.type.includes('html') ? (
+                                                        <iframe 
+                                                            srcDoc={activeDetail.attachment.content} 
+                                                            className="w-full h-full border-0"
+                                                            title="HTML Viewer"
+                                                        />
+                                                    ) : activeDetail.attachment.type.includes('image') ? (
+                                                        <div className="w-full h-full flex items-center justify-center bg-slate-100 p-2">
+                                                            <img src={activeDetail.attachment.content} alt="Attachment" className="max-w-full max-h-full object-contain rounded-xl shadow" />
+                                                        </div>
+                                                    ) : (
+                                                        <div className="p-6 h-full overflow-auto font-mono text-sm custom-scrollbar bg-slate-900 text-emerald-400">
+                                                            <pre className="whitespace-pre-wrap break-words">{activeDetail.attachment.content}</pre>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {(!activeDetail.notes && !activeDetail.attachment) && (
+                                            <div className="text-center py-20 text-slate-400 italic">
+                                                لا توجد ملاحظات أو مرفقات لهذا البلوك.
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="p-4 border-t bg-white flex justify-end">
+                                    <button 
+                                        onClick={() => setActiveDetail(null)}
+                                        className="px-8 py-2.5 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 transition shadow-md active:scale-95"
+                                    >
+                                        إغلاق العرض
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const Section = ({ title, color, icon, blocks, onOpenDetails, onSolid, onDelete }) => {
+            const colorClasses = {
+                orange: 'bg-orange-500 border-orange-100 text-orange-600',
+                emerald: 'bg-emerald-500 border-emerald-100 text-emerald-600',
+                indigo: 'bg-indigo-600 border-indigo-100 text-indigo-600'
+            };
+
+            return (
+                <section className={`bg-white rounded-2xl shadow-sm border overflow-hidden flex flex-col h-[450px]`}>
+                    <div className={`${colorClasses[color].split(' ')[0]} text-white p-4 flex justify-between items-center`}>
+                        <h3 className="font-bold text-sm flex items-center gap-2">
+                            <Icon name={icon} size={18} />
+                            {title}
+                        </h3>
+                        <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-mono font-bold">
+                            {blocks.length}
+                        </span>
+                    </div>
+                    <div className="p-4 space-y-3 flex-1 overflow-auto custom-scrollbar bg-slate-50/50">
+                        {blocks.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center py-10 text-slate-300 h-full">
+                                <Icon name="calendar" size={32} className="mb-2 opacity-30" />
+                                <p className="text-[11px] italic text-center px-4">لا توجد مهام حالياً</p>
+                            </div>
+                        ) : (
+                            blocks.map(block => (
+                                <div 
+                                    key={block.id} 
+                                    className="group bg-white border border-slate-200 p-3 rounded-xl hover:border-indigo-300 transition-all shadow-sm cursor-pointer"
+                                    onClick={() => (block.notes || block.attachment) && onOpenDetails(block)}
+                                >
+                                    <div className="flex justify-between items-start mb-2">
+                                        <h4 className="font-bold text-slate-800 text-sm truncate ml-2 group-hover:text-indigo-600 transition leading-tight">{block.title}</h4>
+                                        <div className="flex gap-1.5 shrink-0 bg-slate-50 p-1 rounded-md border border-slate-100">
+                                            {block.notes && <Icon name="sticky-note" size={14} className="text-orange-400" />}
+                                            {block.attachment && <Icon name="paperclip" size={14} className="text-indigo-400" />}
+                                            {!block.notes && !block.attachment && <span className="text-[9px] text-slate-300 font-bold px-1">فارغ</span>}
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="flex items-center justify-between mb-2">
+                                        <span className="text-[9px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded uppercase font-bold tracking-wider">{block.system}</span>
+                                        <div className="flex gap-0.5 bg-slate-50 px-1.5 py-0.5 rounded">
+                                            {[1,2,3,4,5].map(s => (
+                                                <div key={s} className={`w-1.5 h-1.5 rounded-full ${s <= block.efficiency ? 'bg-yellow-400' : 'bg-slate-200'}`}></div>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {block.notes && (
+                                        <p className="text-[10px] text-slate-500 line-clamp-1 mb-2 bg-slate-50 px-2 py-1 rounded">
+                                            {block.notes}
+                                        </p>
+                                    )}
+                                    
+                                    <div className="flex justify-between items-center pt-2 border-t border-slate-100 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <button 
+                                            onClick={(e) => { e.stopPropagation(); onSolid(block.id); }}
+                                            className="text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded transition flex items-center gap-1"
+                                        >
+                                            <Icon name="check-square" size={12} /> إنهاء للـ Solid
+                                        </button>
+                                        <button 
+                                            onClick={(e) => { e.stopPropagation(); onDelete(block.id); }}
+                                            className="text-slate-300 hover:text-red-500 bg-slate-50 hover:bg-red-50 p-1 rounded transition"
+                                        >
+                                            <Icon name="trash-2" size={14} />
+                                        </button>
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </section>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js')
+            .then(reg => console.log('Service Worker Registered Successfully!'))
+            .catch(err => console.log('Service Worker Registration Failed:', err));
+        });
+      }
+    </script>
+</body>
+</html>

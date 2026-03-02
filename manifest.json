@@ -1,0 +1,21 @@
+{
+  "name": "USMLE Block Organizer",
+  "short_name": "UW Organizer",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/5678/5678054.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/5678/5678054.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}
